@@ -1,6 +1,7 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { ExportacionService, ConquistadorInvestidura } from '../../services/exportacion.service';
 import { ConquistadoresService, Conquistador } from '../../services/conquistadores.service';
+import { EspecialidadesService, Especialidad } from '../../services/especialidades.service';
 import { ActividadService, Actividad } from '../../services/actividad.service';
 import { AuthService, PerfilUsuario } from '../../services/auth.service';
 import { combineLatest } from 'rxjs';
@@ -17,10 +18,12 @@ const CLASES = ['Amigo', 'Compañero', 'Explorador', 'Orientador', 'Viajero', 'G
 export class DashboardComponent implements OnInit {
   private exportacionService = inject(ExportacionService);
   private conquistadoresService = inject(ConquistadoresService);
+  private especialidadesService = inject(EspecialidadesService);
   private actividadService = inject(ActividadService);
   private authService = inject(AuthService);
 
   conquistadores: Conquistador[] = [];
+  catalogoEspecialidades: Especialidad[] = [];
   actividadReciente: Actividad[] = [];
   perfil: PerfilUsuario | null = null;
   cargando = signal(true);
@@ -31,8 +34,10 @@ export class DashboardComponent implements OnInit {
     combineLatest([
       this.authService.perfil$,
       this.conquistadoresService.getAll(),
-      this.actividadService.getRecientes(20)
-    ]).subscribe(([perfil, todosLosConquistadores, actividad]) => {
+      this.actividadService.getRecientes(20),
+      this.especialidadesService.getAll()
+    ]).subscribe(([perfil, todosLosConquistadores, actividad, especialidades]) => {
+      this.catalogoEspecialidades = especialidades;
       this.perfil = perfil ?? null;
       this.conquistadores = this.esAdmin
         ? todosLosConquistadores
@@ -117,6 +122,10 @@ export class DashboardComponent implements OnInit {
     return `Hace ${dias} día${dias === 1 ? '' : 's'}`;
   }
 
+  private nombreEspecialidad(id: string): string {
+    return this.catalogoEspecialidades.find(e => e.id === id)?.nombre ?? id;
+  }
+
   generarExcel() {
     const datosExportacion: ConquistadorInvestidura[] = this.conquistadores
       .filter(c => c.estado_investidura === 'Elegible' || c.estado_investidura === 'Investido')
@@ -128,7 +137,10 @@ export class DashboardComponent implements OnInit {
           clase: c.clase_nombre,
           invisteRegular: paginasRegular.length > 0 && paginasRegular.every(p => p.estado === 'Terminada'),
           invisteAvanzada: paginasAvanzadas.length > 0 && paginasAvanzadas.every(p => p.estado === 'Terminada'),
-          especialidades: c.especialidades?.map(e => e.especialidad_id) || []
+          // Se omiten las asignaciones a especialidades que ya no existen en el catálogo (no se piden parches de ellas).
+          especialidades: c.especialidades
+            ?.filter(e => this.catalogoEspecialidades.some(x => x.id === e.especialidad_id))
+            .map(e => this.nombreEspecialidad(e.especialidad_id)) || []
         };
       });
 

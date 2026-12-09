@@ -379,3 +379,77 @@
     width: 100%;
   }
 }
+
+/* ─── Autocompletar desde el catálogo ───────────────────────────── */
+.sugerencias {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+
+.sugerencias li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.sugerencias li:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sugerencias img,
+.logo-preview {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.sug-nombre {
+  flex: 1;
+  font-size: 0.9rem;
+}
+
+.sug-cat {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.logo-fila {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo-fila input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sugerencias li.ya-existe {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sugerencias li.ya-existe:hover {
+  background: transparent;
+}
+
+.logo-grande {
+  width: 72px;
+  height: 72px;
+}
+
+.form-group select:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}

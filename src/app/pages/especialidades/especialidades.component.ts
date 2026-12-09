@@ -13,6 +13,16 @@ import { ActividadService } from '../../services/actividad.service';
 import { AuthService, PerfilUsuario } from '../../services/auth.service';
 import { combineLatest } from 'rxjs';
 
+interface SugerenciaCatalogo {
+  n: string; // nombre
+  c: string; // categoría de la app ('' si no hay equivalente claro)
+  i: string; // archivo del logo en /especialidades-catalogo/
+}
+
+const RUTA_CATALOGO = '/especialidades-catalogo/';
+
+const normalizar = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
 const CATEGORIAS = [
   'ADRA',
   'Artes y habilidades manuales',
@@ -46,6 +56,14 @@ export class EspecialidadesComponent implements OnInit, OnDestroy {
 
   readonly logoPorDefecto = 'https://api.dicebear.com/7.x/shapes/svg?seed=especialidad';
   readonly categorias = CATEGORIAS;
+
+  // Catálogo de sugerencias (se carga una sola vez, la primera vez que se abre "Nueva").
+  private catalogo: (SugerenciaCatalogo & { k: string })[] = [];
+  private catalogoCargado = false;
+  // true cuando nombre, categoría y logo vienen del catálogo: la categoría se muestra pero no se puede cambiar.
+  categoriaBloqueada = signal(false);
+  private nombreElegido = '';
+  sugerencias = signal<(SugerenciaCatalogo & { existe: boolean })[]>([]);
 
   mostrarModal = signal(false);
   editandoId = signal<string | null>(null);
@@ -129,7 +147,65 @@ export class EspecialidadesComponent implements OnInit, OnDestroy {
   abrirCrear() {
     this.editandoId.set(null);
     this.formData = this.formularioVacio();
+    this.sugerencias.set([]);
+    this.categoriaBloqueada.set(false);
+    this.nombreElegido = '';
     this.mostrarModal.set(true);
+    this.cargarCatalogo();
+  }
+
+  private async cargarCatalogo() {
+    if (this.catalogoCargado) return;
+    try {
+      const resp = await fetch(RUTA_CATALOGO + 'catalogo.json');
+      const datos: SugerenciaCatalogo[] = await resp.json();
+      this.catalogo = datos.map(d => ({ ...d, k: normalizar(d.n) }));
+      this.catalogoCargado = true;
+    } catch {
+      // Sin catálogo el formulario sigue funcionando de forma manual.
+    }
+  }
+
+  // Se llama en cada tecla del campo Nombre (solo al crear, no al editar).
+  buscarSugerencias() {
+    // Si se modifica el nombre tras elegir una sugerencia, se descarta lo autocompletado.
+    if (this.categoriaBloqueada() && normalizar(this.formData.nombre) !== normalizar(this.nombreElegido)) {
+      this.categoriaBloqueada.set(false);
+      this.formData.categoria = '';
+      this.formData.logo_url = '';
+    }
+    const termino = normalizar(this.formData.nombre);
+    if (this.editandoId() || termino.length < 2) {
+      this.sugerencias.set([]);
+      return;
+    }
+    const existentes = new Set(this.especialidades.map(e => normalizar(e.nombre)));
+    const empiezan = this.catalogo.filter(x => x.k.startsWith(termino));
+    const contienen = this.catalogo.filter(x => !x.k.startsWith(termino) && x.k.includes(termino));
+    // Las que ya están en el catálogo se muestran marcadas (y sin poder elegirse) para evitar duplicados.
+    this.sugerencias.set(
+      [...empiezan, ...contienen].slice(0, 8).map(x => ({ n: x.n, c: x.c, i: x.i, existe: existentes.has(x.k) }))
+    );
+  }
+
+  elegirSugerencia(s: SugerenciaCatalogo & { existe: boolean }) {
+    if (s.existe) return;
+    this.formData.nombre = s.n;
+    this.formData.logo_url = RUTA_CATALOGO + s.i;
+    this.nombreElegido = s.n;
+    // Sin categoría equivalente (p. ej. Florida o Maestrías) se deja elegir a mano.
+    if (s.c) {
+      this.formData.categoria = s.c;
+      this.categoriaBloqueada.set(true);
+    } else {
+      this.formData.categoria = '';
+      this.categoriaBloqueada.set(false);
+    }
+    this.sugerencias.set([]);
+  }
+
+  rutaLogo(s: SugerenciaCatalogo): string {
+    return RUTA_CATALOGO + s.i;
   }
 
   abrirEditar(e: Especialidad) {
@@ -164,9 +240,19 @@ export class EspecialidadesComponent implements OnInit, OnDestroy {
   }
 
   async eliminar(id: string) {
-    if (confirm('¿Estás seguro de que deseas eliminar esta especialidad?')) {
-      await this.especialidadesService.delete(id);
-    }
+    const afectados = this.conquistadores.filter(c => c.especialidades?.some(x => x.especialidad_id === id));
+    const aviso = afectados.length > 0
+      ? `Esta especialidad está asignada a ${afectados.length} conquistador(es) y se quitará de todos. ¿Eliminar?`
+      : '¿Estás seguro de que deseas eliminar esta especialidad?';
+    if (!confirm(aviso)) return;
+
+    // Primero se quitan las asignaciones para no dejar IDs huérfanos en los conquistadores.
+    await Promise.all(afectados.map(c =>
+      this.conquistadoresService.update(c.id!, {
+        especialidades: c.especialidades!.filter(x => x.especialidad_id !== id)
+      })
+    ));
+    await this.especialidadesService.delete(id);
   }
 
   // ─── Asignación ────────────────────────────────────────────────
